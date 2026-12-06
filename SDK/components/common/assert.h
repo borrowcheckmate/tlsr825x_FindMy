@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "config/user_config.h"			//   for  __DEBUG__
+#include "vendor/common/user_config.h"			//   for  __DEBUG__
 
 ///////////////////////////////////////////////////////////////////////////////////
 #if (__DEBUG__)

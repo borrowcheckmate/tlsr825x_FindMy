@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "../../common/config/user_config.h"
+#include "../../vendor/common/user_config.h"
 
 
 #ifndef PA0_INPUT_ENABLE

@@ -23,11 +23,6 @@
 #include "tl_common.h"
 #include "drivers.h"
 #include "app_config.h"
-#include "vendor/common/blt_led.h"
-#include "application/keyboard/keyboard.h"
-#include "vendor/common/tl_audio.h"
-#include "vendor/common/blt_soft_timer.h"
-#include "vendor/common/blt_common.h"
 
 //#define		MY_RF_POWER_INDEX	RF_POWER_P10p29dBm // 10.29 dbm
 #define	MY_RF_POWER_INDEX	RF_POWER_P0p04dBm

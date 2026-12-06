@@ -36,7 +36,6 @@
 #include "hci/hci.h"
 #include "hci/hci_const.h"
 #include "hci/hci_event.h"
-#include "hci/usb_desc.h"
 
 
 #include "ll/ll.h"

@@ -33,7 +33,5 @@
 #include "vendor/common/user_config.h"
 #include "config.h"
 
-#include "common/breakpoint.h"
-#include "common/log.h"
 
 #include "common/string.h"
