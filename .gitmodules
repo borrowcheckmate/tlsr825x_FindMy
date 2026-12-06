@@ -1,0 +1,4 @@
+[submodule "SDK"]
+	path = SDK
+	url = https://github.com/telink-semi/tc_ble_single_sdk
+	shallow = true

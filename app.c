@@ -1,105 +1,76 @@
-/********************************************************************************************************
- * @file     feature_adv_power.c 
- *
- * @brief    for TLSR chips
- *
- * @author	 public@telink-semi.com;
- * @date     May. 10, 2018
- *
- * @par      Copyright (c) Telink Semiconductor (Shanghai) Co., Ltd.
- *           All rights reserved.
- *           
- *			 The information contained herein is confidential and proprietary property of Telink 
- * 		     Semiconductor (Shanghai) Co., Ltd. and is available under the terms 
- *			 of Commercial License Agreement between Telink Semiconductor (Shanghai) 
- *			 Co., Ltd. and the licensee in separate contract or the terms described here-in. 
- *           This heading MUST NOT be removed from this file.
- *
- * 			 Licensees are granted free, non-transferable use of the information in this 
- *			 file under Mutual Non-Disclosure Agreement. NO WARRENTY of ANY KIND is provided. 
- *           
- *******************************************************************************************************/
-#include <stack/ble/ble.h>
 #include "tl_common.h"
 #include "drivers.h"
-#include "app_config.h"
+#include "stack/ble/ble.h"
 
-//#define		MY_RF_POWER_INDEX	RF_POWER_P10p29dBm // 10.29 dbm
-#define	MY_RF_POWER_INDEX	RF_POWER_P0p04dBm
+#define	MY_RF_POWER_INDEX	RF_POWER_P0dBm
 #define	MY_ADV_INTERVAL		6400	// 4 s in 0.625 ms units; halves radio-on time vs Apple's 2 s
-#define	MY_EARLY_WAKEUP_US	250		// stack default 500; raise to 400 if adverts go missing
+#define	MY_EARLY_WAKEUP_US	250		// Telink's adv power example uses 200; raise to 400 if adverts go missing
 
-static u8 public_key[] = {
+// Placeholder replaced by prep_fw.py with the 28-byte FindMy advertisement key.
+static const u8 public_key[28] = {
 	0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xef,
 	0xfe,0xdd,0xcc,0xbb,0xaa,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11
 };
 
+// Link-layer FIFOs the stack expects the app to provide (sizes from Telink's adv example).
+_attribute_data_retention_ u8 blt_rxfifo_b[64 * 8];
+_attribute_data_retention_ my_fifo_t blt_rxfifo = {64, 8, 0, 0, blt_rxfifo_b};
+_attribute_data_retention_ u8 blt_txfifo_b[40 * 8];
+_attribute_data_retention_ my_fifo_t blt_txfifo = {40, 8, 0, 0, blt_txfifo_b};
+
+static void task_suspend_exit(u8 e, u8 *p, int n)
+{
+	(void)e; (void)p; (void)n;
+	rf_set_power_level_index(MY_RF_POWER_INDEX);	// RF power resets after suspend
+}
+
 void user_init_normal(void)
 {
-	random_generator_init();
+	random_generator_init();	// must be first
+	blc_readFlashSize_autoConfigCustomFlashSector();
+	blc_app_loadCustomizedParameters_normal();	// crystal cap calibration; after the flash-size call
 
-	u8 mac_addr[6];
-	mac_addr[5] = public_key[0] | 0xc0;
-	mac_addr[4] = public_key[1];
-	mac_addr[3] = public_key[2];
-	mac_addr[2] = public_key[3];
-	mac_addr[1] = public_key[4];
-	mac_addr[0] = public_key[5];
+	// Apple's offline-finding address: first 6 key bytes, top two bits set (static random).
+	u8 mac_addr[6] = {public_key[5], public_key[4], public_key[3], public_key[2], public_key[1], public_key[0] | 0xc0};
 
-	////// Controller Initialization  //////////
 	blc_ll_initBasicMCU();
 	blc_ll_initStandby_module(mac_addr);
 	blc_ll_initAdvertising_module(mac_addr);
-	blc_ll_initPowerManagement_module();
-	bls_pm_setSuspendMask(SUSPEND_ADV | DEEPSLEEP_RETENTION_ADV | SUSPEND_CONN | DEEPSLEEP_RETENTION_CONN);
-	blc_pm_setDeepsleepRetentionEarlyWakeupTiming(MY_EARLY_WAKEUP_US);
 
-	u8 tbl_advData[] = {
-		0x1e, /* Length (30) */
-		0xff, /* Manufacturer Specific Data (type 0xff) */
-		0x4c, 0x00, /* Company ID (Apple) */
-		0x12, 0x19, /* Offline Finding type and length */
-		0x00, /* State */
-		0x11, 0x22, 0x33, 0x22, 0x11, 0x22, 0x33, 0x22,
-		0x11, 0x22, 0x33, 0x22, 0x11, 0x22, 0x33, 0x22,
-		0x11, 0x22, 0x33, 0x22, 0x11, 0x22,
-		0x00, /* First two bits */
-		0x00, /* Hint (0x00) */
+	u8 adv_data[31] = {
+		0x1e,		// length
+		0xff,		// manufacturer specific data
+		0x4c, 0x00,	// Apple
+		0x12, 0x19,	// offline finding, payload length
+		0x00,		// state
+		// [7..28] key bytes 6..27, [29] top two bits of key byte 0, [30] hint
 	};
+	memcpy(&adv_data[7], &public_key[6], 22);
+	adv_data[29] = public_key[0] >> 6;
+	bls_ll_setAdvData(adv_data, sizeof(adv_data));
 
-	memcpy(&tbl_advData[7], &public_key[6], 22);
-	tbl_advData[29] = public_key[0] >> 6;
-	bls_ll_setAdvData( (u8 *)tbl_advData, sizeof(tbl_advData) );
-
-	u8 status = bls_ll_setAdvParam( MY_ADV_INTERVAL,
-									MY_ADV_INTERVAL,
-									ADV_TYPE_NONCONNECTABLE_UNDIRECTED,
-									OWN_ADDRESS_PUBLIC,
-									0,
-									NULL,
-									BLT_ENABLE_ADV_ALL,
-									ADV_FP_NONE);
-
-	if(status != BLE_SUCCESS)
-	{
-		write_reg8(0x40000, 0x11);
-		while(1);
+	if (bls_ll_setAdvParam(MY_ADV_INTERVAL, MY_ADV_INTERVAL, ADV_TYPE_NONCONNECTABLE_UNDIRECTED,
+	                       OWN_ADDRESS_PUBLIC, 0, NULL, BLT_ENABLE_ADV_ALL, ADV_FP_NONE) != BLE_SUCCESS) {
+		while (1);
 	}
+	bls_ll_setAdvEnable(BLC_ADV_ENABLE);
+	rf_set_power_level_index(MY_RF_POWER_INDEX);
 
-	rf_set_power_level_index (MY_RF_POWER_INDEX);
-	bls_ll_setAdvEnable(1);
+	blc_ll_initPowerManagement_module();
+	blc_app_setDeepsleepRetentionSramSize();
+	bls_pm_setSuspendMask(SUSPEND_ADV | DEEPSLEEP_RETENTION_ADV);
+	blc_pm_setDeepsleepRetentionThreshold(50, 50);
+	blc_pm_setDeepsleepRetentionEarlyWakeupTiming(MY_EARLY_WAKEUP_US);
+	bls_app_registerEventCallback(BLT_EV_FLAG_SUSPEND_EXIT, &task_suspend_exit);
+
+	blc_app_checkControllerHostInitialization();	// hangs here if the stack reports an init error
 }
-
 
 _attribute_ram_code_ void user_init_deepRetn(void)
 {
-	blc_ll_initBasicMCU();   //mandatory
-	rf_set_power_level_index (MY_RF_POWER_INDEX);
+	blc_app_loadCustomizedParameters_deepRetn();
+	blc_ll_initBasicMCU();
+	rf_set_power_level_index(MY_RF_POWER_INDEX);
 	blc_ll_recoverDeepRetention();
 	irq_enable();
-}
-
-_attribute_ram_code_ void main_loop (void)
-{
-	blt_sdk_main_loop();
 }

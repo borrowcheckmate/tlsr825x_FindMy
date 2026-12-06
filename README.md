@@ -3,7 +3,17 @@ FindMy firmware for the Telink 825x MCU
 
 Target: Ai-Thinker TB-03F (TLSR8253); other TLSR825x boards should work too.
 
+Built on Telink's official BLE SDK, [telink-semi/tc_ble_single_sdk](https://github.com/telink-semi/tc_ble_single_sdk),
+included as a git submodule in `SDK/` and pinned to a fixed commit. Its sources are Apache-2.0; its BLE/RF/power
+libraries (`proj_lib/*.a`) are Telink's closed binaries.
+
 ## Building
+Clone with the SDK submodule:
+```bash
+git clone --recursive https://github.com/borrowcheckmate/tlsr825x_FindMy
+```
+(In an existing clone: `git submodule update --init`.)
+
 With Docker (any OS, including Apple Silicon):
 ```bash
 make docker
