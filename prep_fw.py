@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-import sys, os
+"""Patch a FindMy advertisement key into out/FindMy.bin. Usage: ./prep_fw.py <file.keys>"""
+import sys, os, zlib, struct
 from base64 import b64decode
 
-in_keyfile = sys.argv[1]
+PLACEHOLDER = bytes([0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xef,
+                     0xfe,0xdd,0xcc,0xbb,0xaa,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11])
 
-hashed_adv = ''
-with open(in_keyfile) as keyfile:
-    for line in keyfile:
-        key = line.rstrip('\n').split(': ')
-        if key[0] == 'Advertisement key': hashed_adv = key[1]
-adv = b64decode(hashed_adv)
+keyfile = sys.argv[1]
+adv = None
+for line in open(keyfile):
+    k, _, v = line.strip().partition(': ')
+    if k == 'Advertisement key':
+        adv = b64decode(v)
+if adv is None or len(adv) != 28:
+    sys.exit(f'{keyfile}: no 28-byte "Advertisement key" found')
 
 fw = bytearray(open('out/FindMy.bin', 'rb').read())
-key_start = fw.find(bytes([0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xef,0xfe,0xdd,0xcc,0xbb,0xaa,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11]))
-fw[key_start:key_start +28] = adv
-with open('FindMy_' + os.path.basename(in_keyfile)[:-5] + '.bin', 'wb') as fw_out:
-    fw_out.write(fw)
+if fw.count(PLACEHOLDER) != 1:
+    sys.exit('out/FindMy.bin: key placeholder not found exactly once (already patched, or stale build?)')
+i = fw.find(PLACEHOLDER)
+fw[i:i + 28] = adv
+fw[-4:] = struct.pack('>I', zlib.crc32(fw[:-4]))  # keep the trailing CRC valid after patching
+
+out = 'FindMy_' + os.path.splitext(os.path.basename(keyfile))[0] + '.bin'
+open(out, 'wb').write(fw)
+print('wrote', out)
