@@ -1,28 +1,31 @@
 # tlsr825x_FindMy
 FindMy firmware for the Telink 825x MCU
 
-## Installation
-These instructions require linux. Although they almost can't be called instructions, since it's just cloning three repositories and unpacking the toolchain tarball to `/opt`:
-```bash
-git clone https://github.com/biemster/FindMy
-git clone https://github.com/biemster/tlsr825x_FindMy
-git clone https://github.com/pvvx/TlsrComSwireWriter
-wget http://shyboy.oss-cn-shenzhen.aliyuncs.com/readonly/tc32_gcc_v2.0.tar.bz2
-sudo tar -xvjf　tc32_gcc_v2.0.tar.bz2　-C /opt/
-export PATH=$PATH:/opt/tc32/bin
-```
-For convenience you could add the PATH export to whatever gets called on starting a new shell, so it's always available.
+Target: Ai-Thinker TB-03F (TLSR8253); other TLSR825x boards should work too.
 
-## Further preparation
-I assume here you are already familiar with the FindMy scripts from `biemster/FindMy`. If you're not, please refer to that repository for further info.
-1. Generate a `.keys` file with `FindMy/generate_keys.py`
-2. Add the key to the firmware using the `prep_fw.py` script like this: `./prep_fw.py <path to .keys file>`
-- Additionally the firmware could be recompiled before this, by running `make`.
-3. Flash the new `FindMy_XXXXXXX.bin` file using `TLSR825xComFlasher.py` over an UART, for example an USB UART dongle:
+## Building
+With Docker (any OS, including Apple Silicon):
+```bash
+make docker
 ```
-cd TlsrComSwireWriter
-python TLSR825xComFlasher.py -p /dev/ttyUSB0 -t 1000 -r wf 0 ../tlsr825x_FindMy/FindMy_XXXXXXX.bin
+Or natively on x86 Linux with the tc32 toolchain on your `PATH`
+([tc32_gcc_v2.0.tar.bz2](http://shyboy.oss-cn-shenzhen.aliyuncs.com/readonly/tc32_gcc_v2.0.tar.bz2), unpacked to `/opt`):
+```bash
+make
 ```
+Output: `out/FindMy.bin`.
+
+## Adding your key and flashing
+1. Generate a `.keys` file with `generate_keys.py` from [biemster/FindMy](https://github.com/biemster/FindMy).
+2. Patch it into the firmware: `./prep_fw.py <path to .keys file>` writes `FindMy_<name>.bin`.
+3. Flash over a USB-UART dongle with [TlsrComSwireWriter](https://github.com/pvvx/TlsrComSwireWriter):
+```bash
+python TLSR825xComFlasher.py -p /dev/ttyUSB0 -t 1000 -r wf 0 FindMy_<name>.bin
+```
+
+## Power
+Advertises every 4 s on all three channels at 0 dBm and sleeps in deep-retention (16 KB SRAM kept) in between,
+with the CPU at 16 MHz while awake.
 
 ## Retrieving the location of the module
 This is explained in more detail in the `FindMy` repository, but boils down to running the `request_reports.py` script in the same
