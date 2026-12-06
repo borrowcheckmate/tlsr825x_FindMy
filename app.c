@@ -13,11 +13,17 @@
 #define BATT_LOW_MV			2500
 #define BATT_CHECK_MINUTES	60
 
-// Placeholder replaced by prep_fw.py with the 28-byte FindMy advertisement key.
-static const u8 public_key[28] = {
-	0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xef,
-	0xfe,0xdd,0xcc,0xbb,0xaa,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11
-};
+#define KEY_DAYS			1826	// about 5 years of daily keys
+#define DAY_SECTOR			0x70000	// unused 4 KB flash sector: pairing id, then one 0x00 byte per elapsed day
+
+// Daily FindMy keys, filled in by prep_fw.py (which finds the magic and reads count).
+typedef struct {
+	u8  magic[16];
+	u16 count;
+	u8  pairing_id[8];
+	u8  keys[KEY_DAYS][28];
+} key_table_t;
+const key_table_t key_table = {"FindMyKeyTable\x00\x01", KEY_DAYS};
 
 // Link-layer FIFOs the stack expects the app to provide (sizes from Telink's adv example).
 _attribute_data_retention_ u8 blt_rxfifo_b[64 * 8];
@@ -33,8 +39,42 @@ _attribute_data_retention_ static u8 adv_data[31] = {
 	0x00,		// status: bits 7-6 battery level (0 full, 1 medium, 2 low, 3 critically low)
 	// [7..28] key bytes 6..27, [29] top two bits of key byte 0, [30] hint
 };
-_attribute_data_retention_ static u32 batt_tick;
-_attribute_data_retention_ static u8 batt_minutes;
+_attribute_data_retention_ static u16 day;			// days since this tag was flashed
+_attribute_data_retention_ static u16 minutes;		// minutes into the current day
+_attribute_data_retention_ static u32 minute_tick;
+
+// The table is patched after compiling: hide its contents from the optimiser, which would
+// otherwise fold the all-zero placeholder into the code.
+static const key_table_t *table(void)
+{
+	const key_table_t *t = &key_table;
+	__asm__("" : "+r"(t));
+	return t;
+}
+
+// Restore the day count from flash so a battery swap continues with the right key.
+static void load_day(void)
+{
+	const u8 *saved = (const u8 *)DAY_SECTOR;	// flash is memory-mapped for reads
+	if (memcmp(saved, table()->pairing_id, 8)) {	// freshly flashed: start again at day 0
+		u8 id[8];
+		memcpy(id, table()->pairing_id, 8);	// flash can't be written from a buffer in flash
+		flash_erase_sector(DAY_SECTOR);
+		flash_write_page(DAY_SECTOR, 8, id);
+		day = 0;
+		return;
+	}
+	for (day = 0; day + 1 < KEY_DAYS && saved[8 + day] == 0x00; day++);
+}
+
+// Put today's key in the advert and its address in mac, the static random address AirTags derive from the key.
+static void apply_key(u8 mac[6])
+{
+	const u8 *k = table()->keys[day];
+	mac[0] = k[5]; mac[1] = k[4]; mac[2] = k[3]; mac[3] = k[2]; mac[4] = k[1]; mac[5] = k[0] | 0xc0;
+	memcpy(&adv_data[7], &k[6], 22);
+	adv_data[29] = k[0] >> 6;
+}
 
 // Returns the FindMy battery level. Below VBAT_DEEP_THRES_MV (2.0 V; 2.2 V once tripped) the chip
 // shuts down for good so flash is never touched at an unsafe voltage; a battery swap restarts it.
@@ -64,21 +104,19 @@ void user_init_normal(void)
 	random_generator_init();	// must be first
 	blc_readFlashSize_autoConfigCustomFlashSector();
 	blc_app_loadCustomizedParameters_normal();	// crystal cap and ADC calibration; after the flash-size call
-	adv_data[6] = battery_level() << 6;	// first check before any radio activity
+	adv_data[6] = battery_level() << 6;	// first check before any radio activity or flash write
+	load_day();
 
-	// Apple's offline-finding address: first 6 key bytes, top two bits set (static random).
-	u8 mac_addr[6] = {public_key[5], public_key[4], public_key[3], public_key[2], public_key[1], public_key[0] | 0xc0};
-
+	u8 mac[6];
+	apply_key(mac);
 	blc_ll_initBasicMCU();
-	blc_ll_initStandby_module(mac_addr);
-	blc_ll_initAdvertising_module(mac_addr);
-
-	memcpy(&adv_data[7], &public_key[6], 22);
-	adv_data[29] = public_key[0] >> 6;
+	blc_ll_initStandby_module(mac);
+	blc_ll_initAdvertising_module(mac);
+	blc_ll_setRandomAddr(mac);
 	bls_ll_setAdvData(adv_data, sizeof(adv_data));
 
 	if (bls_ll_setAdvParam(MY_ADV_INTERVAL, MY_ADV_INTERVAL, ADV_TYPE_NONCONNECTABLE_UNDIRECTED,
-	                       OWN_ADDRESS_PUBLIC, 0, NULL, BLT_ENABLE_ADV_ALL, ADV_FP_NONE) != BLE_SUCCESS) {
+	                       OWN_ADDRESS_RANDOM, 0, NULL, BLT_ENABLE_ADV_ALL, ADV_FP_NONE) != BLE_SUCCESS) {
 		while (1);
 	}
 	bls_ll_setAdvEnable(BLC_ADV_ENABLE);
@@ -107,13 +145,29 @@ void main_loop(void)
 {
 	blt_sdk_main_loop();
 
-	// clock_time() wraps after 268 s, so count minutes instead of timing a whole hour.
-	if (clock_time_exceed(batt_tick, 60 * 1000 * 1000)) {
-		batt_tick = clock_time();
-		if (++batt_minutes >= BATT_CHECK_MINUTES) {
-			batt_minutes = 0;
-			adv_data[6] = battery_level() << 6;
+	// clock_time() wraps after 268 s, so count whole minutes. Stepping the reference by exactly
+	// a minute keeps the 4 s wake-up granularity from adding up over a day.
+	if (!clock_time_exceed(minute_tick, 60 * 1000 * 1000)) {
+		return;
+	}
+	minute_tick += 60 * CLOCK_SYS_TIMER_CLK_1S;
+
+	if (++minutes % BATT_CHECK_MINUTES == 0) {
+		adv_data[6] = battery_level() << 6;	// also shuts down before a flash write on an empty battery
+		bls_ll_setAdvData(adv_data, sizeof(adv_data));
+	}
+	if (minutes >= 24 * 60) {
+		minutes = 0;
+		if (day + 1 < KEY_DAYS) {	// past the table: keep broadcasting the last key
+			u8 done = 0x00;
+			flash_write_page(DAY_SECTOR + 8 + day, 1, &done);
+			day++;
+			u8 mac[6];
+			bls_ll_setAdvEnable(BLC_ADV_DISABLE);	// the address can't change while advertising
+			apply_key(mac);
+			blc_ll_setRandomAddr(mac);
 			bls_ll_setAdvData(adv_data, sizeof(adv_data));
+			bls_ll_setAdvEnable(BLC_ADV_ENABLE);
 		}
 	}
 }
