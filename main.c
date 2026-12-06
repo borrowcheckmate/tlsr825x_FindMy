@@ -49,11 +49,7 @@ _attribute_ram_code_ int main (void)    //must run in ramcode
 
 	gpio_init( !deepRetWakeUp );  //analog resistance will keep available in deepSleep mode, so no need initialize again
 
-#if (CLOCK_SYS_CLOCK_HZ == 16000000)
 	clock_init(SYS_CLK_16M_Crystal);
-#elif (CLOCK_SYS_CLOCK_HZ == 24000000)
-	clock_init(SYS_CLK_24M_Crystal);
-#endif
 
 	blc_app_loadCustomizedParameters();  //load customized freq_offset cap value
 
@@ -65,9 +61,6 @@ _attribute_ram_code_ int main (void)    //must run in ramcode
 	}
 
 	while (1) {
-#if (MODULE_WATCHDOG_ENABLE)
-		wd_clear(); //clear watch dog
-#endif
 		main_loop();
 	}
 }
