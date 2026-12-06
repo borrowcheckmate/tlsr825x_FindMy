@@ -9,7 +9,7 @@ With Docker (any OS, including Apple Silicon):
 make docker
 ```
 Or natively on x86 Linux with the tc32 toolchain on your `PATH`
-([tc32_gcc_v2.0.tar.bz2](http://shyboy.oss-cn-shenzhen.aliyuncs.com/readonly/tc32_gcc_v2.0.tar.bz2), unpacked to `/opt`):
+([tc32_gcc_v2.0.tar.bz2](https://shyboy.oss-cn-shenzhen.aliyuncs.com/readonly/tc32_gcc_v2.0.tar.bz2), SHA-256 in the `Dockerfile`, unpacked to `/opt`):
 ```bash
 make
 ```
