@@ -4,6 +4,7 @@
 
 void user_init_normal(void);
 void user_init_deepRetn(void);
+void main_loop(void);
 
 _attribute_ram_code_ void irq_handler(void)
 {
@@ -29,6 +30,6 @@ _attribute_ram_code_ int main(void)	// must run in ramcode
 	irq_enable();
 
 	while (1) {
-		blt_sdk_main_loop();
+		main_loop();
 	}
 }

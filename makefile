@@ -15,7 +15,7 @@ SRCS := $(SDK)/boot/B85/cstartup_825x.S $(SDK)/common/div_mod.S \
 	$(addprefix $(SDK)/common/, sdk_version.c string.c) \
 	$(addprefix $(SDK)/drivers/B85/, adc.c analog.c clock.c flash.c gpio.c timer.c) \
 	$(addprefix $(SDK)/drivers/B85/driver_ext/, ext_calibration.c rf_pa.c) \
-	$(addprefix $(SDK)/vendor/common/, app_common.c ble_flash.c tlkapi_debug.c user_config.c) \
+	$(addprefix $(SDK)/vendor/common/, app_common.c battery_check.c ble_flash.c tlkapi_debug.c user_config.c) \
 	app.c main.c
 
 OBJS := $(patsubst %,$(OUT)/%.o,$(basename $(SRCS)))

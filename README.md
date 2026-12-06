@@ -37,6 +37,14 @@ python TLSR825xComFlasher.py -p /dev/ttyUSB0 -t 1000 -r wf 0 FindMy_<name>.bin
 Advertises every 4 s on all three channels at 0 dBm and sleeps in deep-retention (16 KB SRAM kept) in between,
 with the CPU at 16 MHz while awake.
 
+## Battery
+Once an hour the battery voltage is measured and sent in the FindMy status byte (bits 7-6: full / medium / low /
+critically low at >= 2.9 / 2.7 / 2.5 V / below, tuned for a CR2032). Below 2.0 V the tag shuts down for good so flash is
+never used at an unsafe voltage; swapping the battery restarts it.
+
+The TLSR825x measures its supply through a GPIO it drives high: **leave PC4 (TB-03F module pin 2) unconnected**, or
+change `GPIO_VBAT_DETECT` in `app_config.h`.
+
 ## Retrieving the location of the module
 This is explained in more detail in the `FindMy` repository, but boils down to running the `request_reports.py` script in the same
 directory as the `.keys` file generated here.
