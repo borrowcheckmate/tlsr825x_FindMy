@@ -25,13 +25,26 @@ make
 ```
 Output: `out/FindMy.bin`.
 
-## Adding your key and flashing
-1. Generate a `.keys` file with `generate_keys.py` from [biemster/FindMy](https://github.com/biemster/FindMy).
-2. Patch it into the firmware: `./prep_fw.py <path to .keys file>` writes `FindMy_<name>.bin`.
-3. Flash over a USB-UART dongle with [TlsrComSwireWriter](https://github.com/pvvx/TlsrComSwireWriter):
+## Creating a tag and flashing
+1. Install the [findmy](https://github.com/malmeloo/FindMy.py) library (the one hass-FindMy uses): `pip install findmy`
+2. Create the tag: `./prep_fw.py <name>` writes `FindMy_<name>.bin` (firmware with this tag's keys) and
+   `FindMy_<name>.json` (the accessory, with its secret keys: keep it private).
+3. Flash over a USB-UART dongle with [TlsrComSwireWriter](https://github.com/pvvx/TlsrComSwireWriter)
+   (on macOS the port is `/dev/tty.usbserial-*`):
 ```bash
 python TLSR825xComFlasher.py -p /dev/ttyUSB0 -t 1000 -r wf 0 FindMy_<name>.bin
 ```
+
+Run `prep_fw.py` once per tag; flashing the same `.bin` on two tags gives them the same keys.
+
+## Rotating keys
+Like an AirTag, the tag changes its key and Bluetooth address every day, so it can't be followed by its broadcasts.
+`prep_fw.py` builds an Apple-style accessory (master key, shared secrets, pairing time) with the findmy library and stores
+about 5 years of its daily keys in the firmware. The day count is kept in flash (sector `0x70000`), so a battery swap
+continues with the right key; reflashing starts over at day 0. After the last key the tag keeps broadcasting it.
+
+The tag's clock drifts and stops while the battery is out, so it slowly falls behind real time. That is fine: the
+findmy library searches from the last key it saw up to now.
 
 ## Power
 Advertises every 4 s on all three channels at 0 dBm and sleeps in deep-retention (16 KB SRAM kept) in between,
@@ -45,6 +58,7 @@ never used at an unsafe voltage; swapping the battery restarts it.
 The TLSR825x measures its supply through a GPIO it drives high: **leave PC4 (TB-03F module pin 2) unconnected**, or
 change `GPIO_VBAT_DETECT` in `app_config.h`.
 
-## Retrieving the location of the module
-This is explained in more detail in the `FindMy` repository, but boils down to running the `request_reports.py` script in the same
-directory as the `.keys` file generated here.
+## Retrieving the location
+Import `FindMy_<name>.json` in [hass-FindMy](https://github.com/malmeloo/hass-FindMy) as a **rolling_derived** device,
+or load it with `FindMyAccessory.from_json` in the findmy library. hass-FindMy also sees the tag through Home Assistant
+Bluetooth adapters and ESPHome proxies, including its battery level.
