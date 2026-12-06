@@ -26,6 +26,8 @@
 
 //#define		MY_RF_POWER_INDEX	RF_POWER_P10p29dBm // 10.29 dbm
 #define	MY_RF_POWER_INDEX	RF_POWER_P0p04dBm
+#define	MY_ADV_INTERVAL		6400	// 4 s in 0.625 ms units; halves radio-on time vs Apple's 2 s
+#define	MY_EARLY_WAKEUP_US	250		// stack default 500; raise to 400 if adverts go missing
 
 static u8 public_key[] = {
 	0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xef,
@@ -50,6 +52,7 @@ void user_init_normal(void)
 	blc_ll_initAdvertising_module(mac_addr);
 	blc_ll_initPowerManagement_module();
 	bls_pm_setSuspendMask(SUSPEND_ADV | DEEPSLEEP_RETENTION_ADV | SUSPEND_CONN | DEEPSLEEP_RETENTION_CONN);
+	blc_pm_setDeepsleepRetentionEarlyWakeupTiming(MY_EARLY_WAKEUP_US);
 
 	u8 tbl_advData[] = {
 		0x1e, /* Length (30) */
@@ -68,8 +71,8 @@ void user_init_normal(void)
 	tbl_advData[29] = public_key[0] >> 6;
 	bls_ll_setAdvData( (u8 *)tbl_advData, sizeof(tbl_advData) );
 
-	u8 status = bls_ll_setAdvParam( ADV_INTERVAL_2S,
-									ADV_INTERVAL_2S,
+	u8 status = bls_ll_setAdvParam( MY_ADV_INTERVAL,
+									MY_ADV_INTERVAL,
 									ADV_TYPE_NONCONNECTABLE_UNDIRECTED,
 									OWN_ADDRESS_PUBLIC,
 									0,
